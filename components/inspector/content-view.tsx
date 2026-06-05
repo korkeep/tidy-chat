@@ -11,7 +11,9 @@ import { cn } from "@/lib/utils";
 
 // Renders MCP content blocks (tool results, resource contents, prompt and
 // sampling messages). Server data is untrusted: media is rendered directly
-// only from inline base64; remote image URLs load only after a click.
+// only from inline base64 or from this app's own media store (`src` under
+// /api/data/assets/, which the chat writes); remote image URLs load only
+// after a click.
 
 type Block = Record<string, unknown> & { type?: string };
 
@@ -23,6 +25,17 @@ function dataUrl(mimeType: string | undefined, data: string | undefined, kind: "
   if (!mimeType?.startsWith(`${kind}/`) || !data) return null;
   if (!/^[A-Za-z0-9+/=\s]+$/.test(data)) return null;
   return `data:${mimeType};base64,${data}`;
+}
+
+/** Media the chat moved to Supabase Storage (see lib/mcp/chat-tools.ts). */
+function storedUrl(src: string | undefined) {
+  return src && /^\/api\/data\/assets\/[0-9a-f-]+\/[0-9a-f-]+\.[a-z0-9]+$/i.test(src)
+    ? src
+    : null;
+}
+
+function mediaSrc(block: Block, kind: "image" | "audio") {
+  return dataUrl(str(block.mimeType), str(block.data), kind) ?? storedUrl(str(block.src));
 }
 
 /* ------------------------- images embedded in text ------------------------- */
@@ -225,16 +238,16 @@ export function ContentBlock({ block }: { block: Block }) {
     case "text":
       return <TextBlock text={str(block.text) ?? ""} />;
     case "image": {
-      const src = dataUrl(str(block.mimeType), str(block.data), "image");
+      const src = mediaSrc(block, "image");
       return src ? (
-        // eslint-disable-next-line @next/next/no-img-element -- inline data URL
-        <img src={src} alt="image content" className="max-h-80 w-fit rounded border" />
+        // eslint-disable-next-line @next/next/no-img-element -- data URL or same-origin media
+        <img src={src} alt="image content" className="max-h-80 w-fit max-w-full rounded border" />
       ) : (
         <JsonView value={block} />
       );
     }
     case "audio": {
-      const src = dataUrl(str(block.mimeType), str(block.data), "audio");
+      const src = mediaSrc(block, "audio");
       return src ? <audio controls src={src} className="w-full" /> : <JsonView value={block} />;
     }
     case "resource_link":

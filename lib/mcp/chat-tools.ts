@@ -4,6 +4,7 @@
 import type { FunctionDeclaration } from "@google/genai";
 
 import type { ChatMcpServer } from "@/lib/chat";
+import { isStorableMedia, uploadAsset } from "@/lib/db/assets";
 import { callSession, listSessionTools } from "@/lib/mcp/session-manager";
 import type { McpTool } from "@/lib/mcp/types";
 
@@ -129,12 +130,40 @@ function toModelResponse(result: Record<string, unknown>): Record<string, unknow
   return { output: text };
 }
 
-/** Keeps the result renderable but small enough to store with the message. */
-function toDisplay(result: Record<string, unknown>): Record<string, unknown> {
-  const content = (Array.isArray(result.content) ? result.content : []).map((raw) => {
-    const block = raw as Block;
+/**
+ * Moves an image / audio block's base64 data into Storage and returns the
+ * block pointing at it (`src`), or `null` when it can't be stored there.
+ */
+async function storeMedia(block: Block, conversationId: string | undefined) {
+  const mimeType = String(block.mimeType ?? "");
+  if (!conversationId || typeof block.data !== "string" || !isStorableMedia(mimeType)) {
+    return null;
+  }
+  try {
+    const src = await uploadAsset(conversationId, mimeType, block.data);
+    return { type: block.type, mimeType, src };
+  } catch (e) {
+    console.warn("Failed to store tool media", e);
+    return null;
+  }
+}
+
+/**
+ * Keeps the result renderable but small enough to store with the message:
+ * media goes to Storage (when the reply belongs to a saved conversation).
+ */
+async function toDisplay(
+  result: Record<string, unknown>,
+  conversationId: string | undefined,
+): Promise<Record<string, unknown>> {
+  const blocks = (Array.isArray(result.content) ? result.content : []) as Block[];
+  const content = await Promise.all(blocks.map(async (block) => {
     if (block.type === "text") {
       return { ...block, text: truncate(String(block.text ?? ""), DISPLAY_TEXT_LIMIT) };
+    }
+    if ((block.type === "image" || block.type === "audio") && typeof block.data === "string") {
+      const stored = await storeMedia(block, conversationId);
+      if (stored) return stored;
     }
     if (typeof block.data === "string" && block.data.length > DISPLAY_MEDIA_LIMIT) {
       return { type: "text", text: `[${block.type}: ${String(block.mimeType ?? "")} — 표시하기에 너무 큼]` };
@@ -146,7 +175,7 @@ function toDisplay(result: Record<string, unknown>): Record<string, unknown> {
       return { ...block, resource: r };
     }
     return block;
-  });
+  }));
   const display: Record<string, unknown> = { content };
   if (result.isError) display.isError = true;
   if (result.structuredContent !== undefined) {
@@ -161,6 +190,8 @@ export async function runChatTool(
   tool: ChatTool,
   args: Record<string, unknown>,
   signal: AbortSignal,
+  /** Where tool media is stored; without it large media is dropped. */
+  conversationId?: string,
 ): Promise<ToolRun> {
   const started = performance.now();
   try {
@@ -173,7 +204,7 @@ export async function runChatTool(
     const isError = Boolean(result.isError);
     return {
       ok: !isError,
-      display: toDisplay(result),
+      display: await toDisplay(result, conversationId),
       response: toModelResponse(result),
       durationMs: performance.now() - started,
     };

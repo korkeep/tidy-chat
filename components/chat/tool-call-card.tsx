@@ -2,7 +2,7 @@
 
 import { CheckCircle2, ChevronRight, Loader2, Wrench, XCircle } from "lucide-react";
 
-import { ContentList } from "@/components/inspector/content-view";
+import { ContentBlock, ContentList } from "@/components/inspector/content-view";
 import { JsonView } from "@/components/inspector/json-view";
 import { Badge } from "@/components/ui/badge";
 import type { ToolCall } from "@/lib/chat";
@@ -29,6 +29,12 @@ export function ToolCallCard({ call, interrupted }: { call: ToolCall; interrupte
   const { label, icon: Icon, className } = STATUS[status];
   const args = Object.entries(call.args);
   const result = (call.result ?? {}) as Record<string, unknown>;
+  const blocks = (Array.isArray(result.content) ? result.content : []) as Record<string, unknown>[];
+  // Media is what the person asked for (e.g. a generated image): show it
+  // right away; everything else stays folded under the result toggle.
+  const isMedia = (b: Record<string, unknown>) => b.type === "image" || b.type === "audio";
+  const media = call.error ? [] : blocks.filter(isMedia);
+  const rest = blocks.filter((b) => !isMedia(b));
 
   return (
     <div className="not-prose my-2 overflow-hidden rounded-xl border bg-background text-foreground first:mt-0 last:mb-0">
@@ -66,6 +72,14 @@ export function ToolCallCard({ call, interrupted }: { call: ToolCall; interrupte
         )}
       </div>
 
+      {media.length > 0 && (
+        <div className="flex flex-col gap-2 border-t px-3 py-3">
+          {media.map((block, i) => (
+            <ContentBlock key={i} block={block} />
+          ))}
+        </div>
+      )}
+
       {status !== "running" && (
         <details className="group border-t">
           <summary className="flex cursor-pointer list-none items-center gap-1 px-3 py-2 text-[11px] font-medium text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
@@ -79,7 +93,7 @@ export function ToolCallCard({ call, interrupted }: { call: ToolCall; interrupte
               <p className="text-muted-foreground">응답을 받기 전에 중단되었습니다.</p>
             ) : (
               <>
-                <ContentList content={result.content} />
+                {(rest.length > 0 || media.length === 0) && <ContentList content={rest} />}
                 {result.structuredContent !== undefined && (
                   <JsonView value={result.structuredContent} className="max-h-60" />
                 )}

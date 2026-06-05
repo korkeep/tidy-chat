@@ -176,6 +176,7 @@ export function Chat({ defaultSidebarOpen = true }: { defaultSidebarOpen?: boole
       // Earlier tool calls are not replayed; their outcome is in the answer text.
       messages: history.map(({ role, content }) => ({ role, content })),
       mcpServers: mcp.activeServers(),
+      conversationId,
     };
 
     try {

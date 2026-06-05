@@ -6,6 +6,7 @@ import type {
   MessagePart,
   StoredMessage,
 } from "@/lib/chat";
+import { deleteConversationAssets } from "@/lib/db/assets";
 import { HttpError, isUuid, requireUuid } from "@/lib/db/http";
 import type { Json } from "@/lib/supabase/database.types";
 import { supabaseAdmin } from "@/lib/supabase/server";
@@ -146,8 +147,11 @@ export async function updateConversation(
 }
 
 export async function deleteConversation(id: string) {
-  // Messages go with it (on delete cascade).
+  // Messages go with it (on delete cascade); stored tool media is removed here.
   check(await supabaseAdmin().from("conversations").delete().eq("id", id));
+  await deleteConversationAssets(id).catch((e) =>
+    console.warn(`Failed to delete media of conversation ${id}`, e),
+  );
 }
 
 /** Upserts changed messages and deletes removed ones in one conversation. */

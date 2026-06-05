@@ -36,6 +36,8 @@ export type ChatMcpServer = { sessionId: string; serverName: string };
 export type ChatRequest = {
   messages: Pick<ChatMessage, "role" | "content">[];
   mcpServers?: ChatMcpServer[];
+  /** Conversation the reply belongs to; tool media is stored under it. */
+  conversationId?: string;
 };
 
 /** One line of the NDJSON stream returned by `POST /api/chat`. */
