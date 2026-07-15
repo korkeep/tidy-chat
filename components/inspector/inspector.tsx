@@ -48,7 +48,8 @@ import {
   refreshServer,
   respondToServer,
 } from "@/lib/mcp/client-api";
-import { loadServers, saveServers } from "@/lib/mcp/config";
+import { fetchServers, latestSaver, saveServers as saveServerList } from "@/lib/data-api";
+import { ensureLocalImport } from "@/lib/local-import";
 import type { LogLevel, SessionEvent } from "@/lib/mcp/events";
 import { SAMPLE_SERVERS } from "@/lib/mcp/samples";
 import type { CallMethod, HistoryEntry, McpServer, RequestMethod } from "@/lib/mcp/types";
@@ -76,17 +77,40 @@ export function Inspector() {
   const [exportOpen, setExportOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<McpServer | null>(null);
 
-  // localStorage is only available in the browser, so restore after mount.
+  const [storeError, setStoreError] = useState<string | null>(null);
+  /** The list as loaded; saving starts with the first change after it. */
+  const loadedServersRef = useRef<McpServer[] | null>(null);
+  const [saveServers] = useState(() =>
+    latestSaver(saveServerList, (e) =>
+      setStoreError(e ? `서버 목록을 저장하지 못했습니다: ${(e as Error).message}` : null),
+    ),
+  );
+
+  // Server configs live in Supabase (through /api/data/mcp-servers).
   useEffect(() => {
-    const saved = loadServers();
-    setServers(saved);
-    setSelectedId(saved[0]?.id ?? null);
-    setHydrated(true);
+    let cancelled = false;
+    ensureLocalImport()
+      .then(fetchServers)
+      .then(({ servers: saved }) => {
+        if (cancelled) return;
+        loadedServersRef.current = saved;
+        setServers(saved);
+        setSelectedId(saved[0]?.id ?? null);
+      })
+      .catch((e) => {
+        if (!cancelled) setStoreError(`서버 목록을 불러오지 못했습니다: ${(e as Error).message}`);
+      })
+      .finally(() => !cancelled && setHydrated(true));
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
-    if (hydrated) saveServers(servers);
-  }, [servers, hydrated]);
+    // Never save when loading failed: that would overwrite the stored list.
+    if (!loadedServersRef.current || servers === loadedServersRef.current) return;
+    saveServers(servers);
+  }, [servers, saveServers]);
 
   // Close server-side sessions (and STDIO processes) when the page goes away.
   // Unmounting via client-side navigation counts too.
@@ -431,10 +455,15 @@ export function Inspector() {
                 </li>
               );
             })}
-            {hydrated && servers.length === 0 && (
+            {hydrated && servers.length === 0 && !storeError && (
               <li className="px-2.5 py-2 text-xs text-muted-foreground">등록된 서버가 없습니다.</li>
             )}
           </ul>
+          {storeError && (
+            <p role="alert" className="border-t px-3 py-2 text-xs text-destructive">
+              {storeError}
+            </p>
+          )}
         </aside>
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">

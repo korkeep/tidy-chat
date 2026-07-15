@@ -21,7 +21,12 @@ import { useConversations } from "@/hooks/use-conversations";
 import type { ChatMessage, ChatRequest, ChatStreamEvent, MessagePart } from "@/lib/chat";
 import { cn } from "@/lib/utils";
 
-type Streaming = { conversationId: string; controller: AbortController };
+type Streaming = {
+  conversationId: string;
+  /** The assistant message being written; saved once the reply ends. */
+  messageId: string;
+  controller: AbortController;
+};
 type ChatError = { conversationId: string; message: string };
 
 /** Applies one stream event to the assistant message being written. */
@@ -93,8 +98,11 @@ function partsOf(message: ChatMessage): MessagePart[] {
 }
 
 export function Chat({ defaultSidebarOpen = true }: { defaultSidebarOpen?: boolean }) {
+  const [streaming, setStreaming] = useState<Streaming | null>(null);
   const {
     hydrated,
+    loadingMessages,
+    error: storageError,
     conversations,
     activeId,
     active,
@@ -103,10 +111,9 @@ export function Chat({ defaultSidebarOpen = true }: { defaultSidebarOpen?: boole
     updateMessages,
     rename,
     remove,
-  } = useConversations();
+  } = useConversations({ streamingMessageId: streaming?.messageId ?? null });
   const mcp = useChatMcp();
   const [input, setInput] = useState("");
-  const [streaming, setStreaming] = useState<Streaming | null>(null);
   const [error, setError] = useState<ChatError | null>(null);
   const streamingRef = useRef<Streaming | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -123,7 +130,8 @@ export function Chat({ defaultSidebarOpen = true }: { defaultSidebarOpen?: boole
 
   async function send() {
     const text = input.trim();
-    if (!text || streaming) return;
+    // Wait for stored messages so the model gets the whole history.
+    if (!text || streaming || !hydrated || loadingMessages) return;
 
     const userMessage: ChatMessage = {
       id: crypto.randomUUID(),
@@ -143,7 +151,11 @@ export function Chat({ defaultSidebarOpen = true }: { defaultSidebarOpen?: boole
       updateMessages(conversationId, (prev) => [...prev, placeholder]);
     }
 
-    const current: Streaming = { conversationId, controller: new AbortController() };
+    const current: Streaming = {
+      conversationId,
+      messageId: assistantId,
+      controller: new AbortController(),
+    };
     streamingRef.current = current;
     setStreaming(current);
     setInput("");
@@ -242,7 +254,11 @@ export function Chat({ defaultSidebarOpen = true }: { defaultSidebarOpen?: boole
 
         <div className="flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl px-4 py-6">
-            {hydrated && messages.length === 0 ? (
+            {!hydrated || loadingMessages ? (
+              <p className="mt-24 text-center text-sm text-muted-foreground animate-pulse">
+                대화를 불러오는 중...
+              </p>
+            ) : messages.length === 0 ? (
               <p className="mt-24 text-center text-sm text-muted-foreground">
                 Gemini에게 무엇이든 물어보세요.
                 <br />
@@ -299,6 +315,11 @@ export function Chat({ defaultSidebarOpen = true }: { defaultSidebarOpen?: boole
                 {visibleError}
               </p>
             )}
+            {storageError && (
+              <p role="alert" className="mt-4 text-center text-xs text-destructive">
+                저장소 오류: {storageError}
+              </p>
+            )}
             <div ref={bottomRef} />
           </div>
         </div>
@@ -315,6 +336,7 @@ export function Chat({ defaultSidebarOpen = true }: { defaultSidebarOpen?: boole
             enabled={mcp.enabled}
             connections={mcp.connections}
             toolCount={mcp.toolCount}
+            error={mcp.storeError}
             onToggle={mcp.toggle}
             onRetry={mcp.retry}
             onOpen={mcp.reloadServers}
@@ -352,7 +374,7 @@ export function Chat({ defaultSidebarOpen = true }: { defaultSidebarOpen?: boole
             <Button
               type="submit"
               size="icon-lg"
-              disabled={!input.trim() || streaming !== null}
+              disabled={!input.trim() || streaming !== null || !hydrated || loadingMessages}
               aria-label="보내기"
             >
               <SendHorizontal />

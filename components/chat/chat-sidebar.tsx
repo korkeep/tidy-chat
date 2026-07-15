@@ -37,7 +37,7 @@ import {
 import type { Conversation } from "@/lib/chat";
 
 type ChatSidebarProps = {
-  /** False until saved conversations have been read from localStorage. */
+  /** False until saved conversations have been loaded from the server. */
   hydrated: boolean;
   conversations: Conversation[];
   activeId: string | null;

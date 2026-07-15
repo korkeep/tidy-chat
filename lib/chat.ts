@@ -58,18 +58,20 @@ export type ChatStreamEvent =
     }
   | { type: "error"; message: string };
 
-export type Conversation = {
+/** A conversation without its messages, as listed in the sidebar. */
+export type ConversationMeta = {
   id: string;
   title: string;
-  messages: ChatMessage[];
   createdAt: number;
   updatedAt: number;
 };
 
-export const CONVERSATIONS_STORAGE_KEY = "tidy-chat:conversations";
-export const ACTIVE_CONVERSATION_STORAGE_KEY = "tidy-chat:active";
-/** Single-conversation history from before chat rooms existed. */
-export const LEGACY_MESSAGES_STORAGE_KEY = "tidy-chat:messages";
+export type Conversation = ConversationMeta & {
+  messages: ChatMessage[];
+};
+
+/** A message with its index in the conversation, as sent to the data API. */
+export type StoredMessage = ChatMessage & { position: number };
 
 const TITLE_MAX_LENGTH = 30;
 
@@ -78,87 +80,4 @@ export function titleFromMessage(content: string) {
   return line.length > TITLE_MAX_LENGTH
     ? `${line.slice(0, TITLE_MAX_LENGTH)}…`
     : line || "새 채팅";
-}
-
-function isMessage(value: unknown): value is ChatMessage {
-  if (!value || typeof value !== "object") return false;
-  const m = value as Record<string, unknown>;
-  return (
-    typeof m.id === "string" &&
-    (m.role === "user" || m.role === "assistant") &&
-    typeof m.content === "string" &&
-    (m.parts === undefined || Array.isArray(m.parts))
-  );
-}
-
-function isConversation(value: unknown): value is Conversation {
-  if (!value || typeof value !== "object") return false;
-  const c = value as Record<string, unknown>;
-  return (
-    typeof c.id === "string" &&
-    typeof c.title === "string" &&
-    typeof c.createdAt === "number" &&
-    typeof c.updatedAt === "number" &&
-    Array.isArray(c.messages) &&
-    c.messages.every(isMessage)
-  );
-}
-
-function readJson(key: string): unknown {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Reads saved conversations, migrating the legacy single-chat history once. */
-export function loadConversations(): {
-  conversations: Conversation[];
-  activeId: string | null;
-} {
-  const stored = readJson(CONVERSATIONS_STORAGE_KEY);
-  let conversations = Array.isArray(stored) ? stored.filter(isConversation) : [];
-
-  const legacy = readJson(LEGACY_MESSAGES_STORAGE_KEY);
-  if (Array.isArray(legacy)) {
-    const messages = legacy.filter(isMessage);
-    if (messages.length > 0) {
-      const firstUser = messages.find((m) => m.role === "user");
-      const now = Date.now();
-      conversations = [
-        {
-          id: crypto.randomUUID(),
-          title: titleFromMessage(firstUser?.content ?? ""),
-          messages,
-          createdAt: now,
-          updatedAt: now,
-        },
-        ...conversations,
-      ];
-      // Persist before removing the legacy key so a second load cannot lose it.
-      localStorage.setItem(
-        CONVERSATIONS_STORAGE_KEY,
-        JSON.stringify(conversations),
-      );
-    }
-    localStorage.removeItem(LEGACY_MESSAGES_STORAGE_KEY);
-  }
-
-  const active = readJson(ACTIVE_CONVERSATION_STORAGE_KEY);
-  const activeId =
-    typeof active === "string" && conversations.some((c) => c.id === active)
-      ? active
-      : (conversations[0]?.id ?? null);
-
-  return { conversations, activeId };
-}
-
-export function saveConversations(
-  conversations: Conversation[],
-  activeId: string | null,
-) {
-  localStorage.setItem(CONVERSATIONS_STORAGE_KEY, JSON.stringify(conversations));
-  localStorage.setItem(ACTIVE_CONVERSATION_STORAGE_KEY, JSON.stringify(activeId));
 }

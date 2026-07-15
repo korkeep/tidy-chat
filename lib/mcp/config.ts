@@ -27,8 +27,6 @@ export type McpConfigFile = {
   mcpServers: Record<string, StdioEntry | HttpEntry>;
 };
 
-const STORAGE_KEY = "tidy-chat:mcp-servers";
-
 function toRecord(pairs: KeyValue[]): Record<string, string> | undefined {
   const entries = pairs.filter((p) => p.key.trim()).map((p) => [p.key.trim(), p.value]);
   return entries.length ? Object.fromEntries(entries) : undefined;
@@ -135,21 +133,4 @@ export function parseConfig(text: string): ParseResult {
 
   if (servers.length === 0) return { ok: false, error: "가져올 서버가 없습니다." };
   return { ok: true, servers };
-}
-
-export function loadServers(): McpServer[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as McpServer[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveServers(servers: McpServer[]) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(servers));
-  } catch {
-    // Storage full or disabled; the list just won't persist.
-  }
 }

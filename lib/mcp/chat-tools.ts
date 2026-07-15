@@ -29,7 +29,7 @@ export type ToolRun = {
 const FN_NAME_MAX = 128;
 /** Characters of tool output passed to the model per call. */
 const MODEL_TEXT_LIMIT = 40_000;
-/** Characters of text kept per content block for display / localStorage. */
+/** Characters of text kept per content block for display and storage. */
 const DISPLAY_TEXT_LIMIT = 8_000;
 /** Inline media (base64 chars) kept for display; larger blobs are dropped. */
 const DISPLAY_MEDIA_LIMIT = 150_000;
@@ -129,7 +129,7 @@ function toModelResponse(result: Record<string, unknown>): Record<string, unknow
   return { output: text };
 }
 
-/** Keeps the result renderable but small enough to store in localStorage. */
+/** Keeps the result renderable but small enough to store with the message. */
 function toDisplay(result: Record<string, unknown>): Record<string, unknown> {
   const content = (Array.isArray(result.content) ? result.content : []).map((raw) => {
     const block = raw as Block;

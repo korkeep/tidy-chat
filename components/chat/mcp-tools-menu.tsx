@@ -24,6 +24,8 @@ type McpToolsMenuProps = {
   enabled: string[];
   connections: Record<string, ChatMcpConnection>;
   toolCount: number;
+  /** Loading or saving the server list failed. */
+  error?: string | null;
   onToggle: (id: string, on: boolean) => void;
   onRetry: (id: string) => void;
   onOpen: () => void;
@@ -35,6 +37,7 @@ export function McpToolsMenu({
   enabled,
   connections,
   toolCount,
+  error,
   onToggle,
   onRetry,
   onOpen,
@@ -62,7 +65,12 @@ export function McpToolsMenu({
       <DropdownMenuContent side="top" align="start" className="w-80">
         <DropdownMenuGroup>
           <DropdownMenuLabel>MCP 서버 도구</DropdownMenuLabel>
-          {servers.length === 0 && (
+          {error && (
+            <p role="alert" className="px-1.5 py-2 text-xs text-destructive">
+              {error}
+            </p>
+          )}
+          {servers.length === 0 && !error && (
             <p className="px-1.5 py-2 text-xs text-muted-foreground">
               등록된 MCP 서버가 없습니다. Inspector에서 서버를 추가하세요.
             </p>

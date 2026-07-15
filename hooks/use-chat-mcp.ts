@@ -11,11 +11,9 @@ import {
   disconnectServer,
   respondToServer,
 } from "@/lib/mcp/client-api";
-import { loadServers } from "@/lib/mcp/config";
+import { fetchServers, latestSaver, saveChatEnabled } from "@/lib/data-api";
+import { ensureLocalImport } from "@/lib/local-import";
 import type { ConnectionStatus, McpServer, McpTool } from "@/lib/mcp/types";
-
-/** Server ids the chat should connect to, remembered across visits. */
-const ENABLED_STORAGE_KEY = "tidy-chat:chat-mcp-enabled";
 
 export type ChatMcpConnection = {
   status: ConnectionStatus;
@@ -25,23 +23,6 @@ export type ChatMcpConnection = {
   tools: McpTool[];
   error?: string;
 };
-
-function loadEnabled(): string[] {
-  try {
-    const raw = JSON.parse(localStorage.getItem(ENABLED_STORAGE_KEY) ?? "[]");
-    return Array.isArray(raw) ? raw.filter((v) => typeof v === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveEnabled(ids: string[]) {
-  try {
-    localStorage.setItem(ENABLED_STORAGE_KEY, JSON.stringify(ids));
-  } catch {
-    // Storage full or disabled; the choice just won't persist.
-  }
-}
 
 /**
  * MCP servers (configured in the Inspector) whose tools the chat can use.
@@ -53,6 +34,13 @@ export function useChatMcp() {
   const [connections, setConnections] = useState<Record<string, ChatMcpConnection>>({});
   const connectionsRef = useRef<Record<string, ChatMcpConnection>>({});
   const [requests, setRequests] = useState<PendingServerRequest[]>([]);
+  /** Loading or saving the server list failed (e.g. the MCP API is off). */
+  const [storeError, setStoreError] = useState<string | null>(null);
+  const [saveEnabled] = useState(() =>
+    latestSaver(saveChatEnabled, (e) =>
+      setStoreError(e ? `선택을 저장하지 못했습니다: ${(e as Error).message}` : null),
+    ),
+  );
 
   // The ref is the source of truth so async callbacks see the latest state.
   const setConnection = useCallback((id: string, connection: ChatMcpConnection | null) => {
@@ -96,14 +84,21 @@ export function useChatMcp() {
     [setConnection],
   );
 
-  // Restore after mount (localStorage) and reconnect the servers left enabled.
+  // Load the saved servers (Supabase) and reconnect the ones left enabled.
   useEffect(() => {
-    const saved = loadServers();
-    const ids = loadEnabled().filter((id) => saved.some((s) => s.id === id));
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setServers(saved);
-    setEnabled(ids);
-    for (const server of saved) if (ids.includes(server.id)) void connect(server);
+    let cancelled = false;
+    ensureLocalImport()
+      .then(fetchServers)
+      .then(({ servers: saved, chatEnabled }) => {
+        if (cancelled) return;
+        setServers(saved);
+        setEnabled(chatEnabled);
+        for (const server of saved) if (chatEnabled.includes(server.id)) void connect(server);
+      })
+      .catch((e) => !cancelled && setStoreError((e as Error).message));
+    return () => {
+      cancelled = true;
+    };
   }, [connect]);
 
   // Close server-side sessions (and STDIO processes) when the page goes away.
@@ -123,16 +118,17 @@ export function useChatMcp() {
 
   /** Re-reads the server list, which the Inspector may have changed. */
   const reloadServers = useCallback(() => {
-    const saved = loadServers();
-    setServers(saved);
-    for (const id of Object.keys(connectionsRef.current)) {
-      if (!saved.some((s) => s.id === id)) disconnect(id);
-    }
-    setEnabled((prev) => {
-      const next = prev.filter((id) => saved.some((s) => s.id === id));
-      if (next.length !== prev.length) saveEnabled(next);
-      return next;
-    });
+    fetchServers()
+      .then(({ servers: saved }) => {
+        setServers(saved);
+        setStoreError(null);
+        for (const id of Object.keys(connectionsRef.current)) {
+          if (!saved.some((s) => s.id === id)) disconnect(id);
+        }
+        // Deleted servers drop out of the stored selection with their rows.
+        setEnabled((prev) => prev.filter((id) => saved.some((s) => s.id === id)));
+      })
+      .catch((e) => setStoreError((e as Error).message));
   }, [disconnect]);
 
   function toggle(id: string, on: boolean) {
@@ -220,6 +216,7 @@ export function useChatMcp() {
   return {
     servers,
     enabled,
+    storeError,
     connections,
     requests,
     toolCount,
